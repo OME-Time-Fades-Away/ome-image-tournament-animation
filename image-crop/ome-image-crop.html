@@ -312,7 +312,7 @@ button.btn {
 <body>
 
 <div class="nav">
-  <span class="nav-title" data-version="Build v14 · 2026-07-22 15:58 AEST">OME IMAGE CROP</span>
+  <span class="nav-title" data-version="Build v19 · 2026-08-23 09:57 AEST">OME IMAGE CROP</span>
   <div class="nav-actions">
     <span class="nav-badge hidden" id="preview-badge">Preview mode</span>
     <button class="nav-btn" id="console-toggle">Console</button>
@@ -323,11 +323,18 @@ button.btn {
 <div id="picker-screen">
   <div class="import-header"><h1>Image <span>Crop</span></h1></div>
   <p class="hint">
-    Select photos to review. Anything already 4:3 or 3:4 &mdash; or skipped &mdash; 
+    Select photos to review, or drag them in from another app (Photos, Files —
+    Split View or Stage Manager works). To drag more than one at once, long-press
+    the first photo, then tap others with a second finger to stack them before
+    dropping. Browsing via <strong>Files</strong> (e.g. Photo Manager Pro's Shared
+    folder)? Switch to <strong>List view</strong> first if you're in Icon/grid view —
+    ••• doesn't show there — then tap <strong>•••</strong> then <strong>Select</strong>
+    to enable multi-select; tapping a thumbnail directly only grabs one. Photos
+    doesn't need any of this. Anything already 4:3 or 3:4 &mdash; or skipped &mdash;
     is included unchanged; everything else opens for a quick crop check.
     Drag the box to move it, drag a corner dot or pinch to resize it, tap the
     ratio label to switch between 4:3 and 3:4. The whole batch (cropped and
-    unchanged) gets bundled into one zip file at the end and you get one
+    unchanged) gets bundled into one zip file at the end, so you only get one
     save prompt and a complete replacement set for what you loaded.
   </p>
   <button class="btn btn-primary" id="pick-btn">Select Photos</button>
@@ -434,6 +441,65 @@ button.btn {
              complete set for every photo loaded, with nothing
              silently dropped.
    BUILD v14 (ome-image-crop-v14.html) — 2026-07-22 15:58 AEST
+   ============================================================ */
+
+/* ============================================================
+   Build 15: adds a favicon link pointing to /favicon.png in the
+             repo root (../favicon.png from this tool's subfolder).
+   BUILD v15 (ome-image-crop-v15.html) — 2026-07-23 13:09 AEST
+   ============================================================ */
+
+/* ============================================================
+   Build 16: zip entries were all being stamped with the moment the
+             zip was built, rather than each photo's own file date —
+             JSZip defaults to "now" unless told otherwise, and
+             nothing was passing an explicit date through. Every
+             entry (cropped, unchanged, or unreadable-but-included)
+             now carries its original file's lastModified timestamp
+             into the zip, so files extracted from it keep their real
+             dates rather than all showing today. This is separate
+             from EXIF capture date, which was already preserved for
+             JPEG crops — this fixes the filesystem-level "date
+             modified" that Files/Finder shows.
+   BUILD v16 (ome-image-crop-v16.html) — 2026-07-23 18:18 AEST
+   ============================================================ */
+
+/* ============================================================
+   Build 17: no code fix here — the "only one file selectable at
+             first" issue turned out to be iOS's own Files-app picker
+             behaviour, not this page. Browsing via Files (as opposed
+             to Photos) doesn't start in multi-select mode; tapping a
+             thumbnail directly just grabs that one file and closes
+             the sheet. Multi-select requires tapping ••• then Select
+             first, which is when the circle-checkbox overlays show
+             up. Photos doesn't have this quirk. Added as a standing
+             tip in the picker-screen hint so it doesn't need
+             rediscovering each time.
+   BUILD v17 (ome-image-crop-v17.html) — 2026-08-23 09:45 AEST
+   ============================================================ */
+
+/* ============================================================
+   Build 18: download blob: URLs were being force-revoked on a fixed
+             4–10 second timer regardless of whether the save had
+             actually completed — a real risk if the iOS "choose
+             where to save" prompt was still open and the user just
+             hadn't responded yet, which could silently break the
+             save. URLs are now tracked and only revoked once a new
+             batch starts (by which point any previous save is long
+             finished) or on page unload, removing the arbitrary time
+             limit entirely. If a save is cancelled or the page is
+             closed before saving, the data was only ever in memory
+             for this tab and is not recoverable — there's no
+             server-side or persistent storage anywhere in this tool.
+   BUILD v18 (ome-image-crop-v18.html) — 2026-08-23 09:52 AEST
+   ============================================================ */
+
+/* ============================================================
+   Build 19: refines the Files-picker tip from Build 17 — the •••
+             menu isn't visible at all in Icon/grid view, only in
+             List view, so that's now called out as the first step
+             before looking for Select.
+   BUILD v19 (ome-image-crop-v19.html) — 2026-08-23 09:57 AEST
    ============================================================ */
 
 (function () {
@@ -562,6 +628,19 @@ button.btn {
   let index = 0;
   let counts = { cropped: 0, unchanged: 0, unreadable: 0 };
   let exportQueue = []; // { blob, name, w, h } — accumulated, then zipped once at the end
+
+  // Download blob: URLs are revoked once a new batch starts (by which
+  // point any previous save is long finished) or on page unload —
+  // not on a fixed short timer, which risked revoking a URL while an
+  // iOS "choose where to save" prompt was still open and the user
+  // just hadn't responded to it yet.
+  let pendingDownloadUrls = [];
+  function trackDownloadUrl(url) { pendingDownloadUrls.push(url); }
+  function revokePendingDownloadUrls() {
+    pendingDownloadUrls.forEach((u) => URL.revokeObjectURL(u));
+    pendingDownloadUrls = [];
+  }
+  window.addEventListener('beforeunload', revokePendingDownloadUrls);
   let natural = { w: 0, h: 0 };
   let scale = 1;                          // natural -> displayed
   let box = { x: 0, y: 0, w: 0, h: 0 };   // displayed px, relative to #stage
@@ -622,6 +701,7 @@ button.btn {
     index = 0;
     counts = { cropped: 0, unchanged: 0, unreadable: 0 };
     exportQueue = [];
+    revokePendingDownloadUrls(); // any previous batch's save is long done by now
     pickerScreen.classList.add('hidden');
     doneScreen.classList.add('hidden');
     reviewScreen.classList.remove('hidden');
@@ -749,7 +829,7 @@ button.btn {
     log(`Couldn't preview "${file.name}" (${reason}) — adding to batch unchanged anyway, since the file itself is still fine to copy through`);
     statusFlash.classList.add('warn');
     statusFlash.textContent = `Couldn't preview "${file.name}" — added unchanged`;
-    exportQueue.push({ blob: file, name: file.name, w: 0, h: 0 });
+    exportQueue.push({ blob: file, name: file.name, w: 0, h: 0, date: file.lastModified });
     counts.unreadable++;
     index++;
     setTimeout(loadCurrent, 300);
@@ -991,7 +1071,7 @@ button.btn {
       }
     }
 
-    return { blob: finalBlob, name: outName, w: sw, h: sh };
+    return { blob: finalBlob, name: outName, w: sw, h: sh, date: file.lastModified };
   }
 
   function autoSkipCurrent() {
@@ -999,7 +1079,7 @@ button.btn {
     log(`Already correct ratio (${natural.w}×${natural.h}) — adding "${file.name}" to batch unchanged`);
     statusFlash.classList.remove('warn');
     statusFlash.textContent = `Already the right shape — added unchanged`;
-    exportQueue.push({ blob: file, name: file.name, w: natural.w, h: natural.h });
+    exportQueue.push({ blob: file, name: file.name, w: natural.w, h: natural.h, date: file.lastModified });
     counts.unchanged++;
     index++;
     setTimeout(loadCurrent, 150);
@@ -1021,7 +1101,7 @@ button.btn {
   function skipCurrent() {
     const file = files[index];
     log(`Skipped crop for "${file.name}" — adding to batch unchanged`);
-    exportQueue.push({ blob: file, name: file.name, w: natural.w, h: natural.h });
+    exportQueue.push({ blob: file, name: file.name, w: natural.w, h: natural.h, date: file.lastModified });
     counts.unchanged++;
     advance();
   }
@@ -1064,7 +1144,7 @@ button.btn {
           document.body.appendChild(a);
           a.click();
           a.remove();
-          setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+          trackDownloadUrl(a.href);
         }
       }
       log(IS_EMBEDDED
@@ -1077,7 +1157,11 @@ button.btn {
     statusFlash.textContent = 'Building zip…';
     const zip = new JSZip();
     for (const entry of exportQueue) {
-      zip.file(entry.name, entry.blob, { binary: true, compression: 'STORE' });
+      zip.file(entry.name, entry.blob, {
+        binary: true,
+        compression: 'STORE',
+        date: entry.date ? new Date(entry.date) : new Date()
+      });
     }
     const zipBlob = await zip.generateAsync({ type: 'blob' }, (meta) => {
       statusFlash.textContent = `Building zip… ${Math.round(meta.percent)}%`;
@@ -1094,7 +1178,7 @@ button.btn {
       a.click();
       a.remove();
       log(`Downloaded ${zipName} (${sizeMB} MB, ${exportQueue.length} photo(s))`);
-      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      trackDownloadUrl(a.href);
     }
 
     // Release references so WebKit can reclaim the memory rather than
