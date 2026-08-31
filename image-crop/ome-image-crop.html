@@ -122,6 +122,8 @@ button.btn {
 }
 .btn-primary { background: var(--gold); color: #14140a; }
 .btn-secondary { background: var(--card); color: var(--text); border: 1px solid var(--border); }
+.btn-danger { background: transparent; color: var(--red); border: 1px solid rgba(255,71,87,0.4); }
+.btn-danger:active { background: rgba(255,71,87,0.12); }
 
 #file-input { display: none; }
 
@@ -149,6 +151,31 @@ button.btn {
   border-radius: 6px; padding: 2px 8px; cursor: pointer;
 }
 #progress #ratio-toggle:active { background: rgba(245,200,66,0.12); }
+
+#photo-actions {
+  display: flex;
+  justify-content: center;
+  padding: 4px 16px 8px;
+  flex-shrink: 0;
+}
+#star-rating {
+  display: flex;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+}
+.star-btn {
+  background: transparent;
+  border: none;
+  font-size: 1.5em;
+  line-height: 1;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0 2px;
+  -webkit-tap-highlight-color: transparent;
+}
+.star-btn.filled { color: var(--gold); }
 
 #status-flash {
   font-size: 0.75em;
@@ -246,7 +273,7 @@ button.btn {
   background: var(--surface);
   border-top: 1px solid var(--border);
 }
-#controls .btn { flex: 1; max-width: 200px; }
+#controls .btn { flex: 1; max-width: 150px; }
 
 .summary-line { font-size: 1em; margin: 2px 0; }
 .summary-line b { color: var(--gold); }
@@ -312,7 +339,7 @@ button.btn {
 <body>
 
 <div class="nav">
-  <span class="nav-title" data-version="Build v19 · 2026-08-23 09:57 AEST">OME IMAGE CROP</span>
+  <span class="nav-title" data-version="Build v21 · 2026-08-31 15:25 AEST">OME IMAGE CROP</span>
   <div class="nav-actions">
     <span class="nav-badge hidden" id="preview-badge">Preview mode</span>
     <button class="nav-btn" id="console-toggle">Console</button>
@@ -333,7 +360,9 @@ button.btn {
     doesn't need any of this. Anything already 4:3 or 3:4 &mdash; or skipped &mdash;
     is included unchanged; everything else opens for a quick crop check.
     Drag the box to move it, drag a corner dot or pinch to resize it, tap the
-    ratio label to switch between 4:3 and 3:4. The whole batch (cropped and
+    ratio label to switch between 4:3 and 3:4. Tap a star to rate that photo
+    1&ndash;5 (tap the same star again to clear it back to unrated), and use
+    Discard instead of Skip if you want a photo left out of the batch entirely. The whole batch (cropped and
     unchanged) gets bundled into one zip file at the end, so you only get one
     save prompt and a complete replacement set for what you loaded.
   </p>
@@ -346,6 +375,15 @@ button.btn {
   <div id="progress">
     <span id="progress-text">Photo 1 / 1</span>
     <button id="ratio-toggle" type="button">Landscape → 4:3 (tap to switch)</button>
+  </div>
+  <div id="photo-actions">
+    <div id="star-rating" role="group" aria-label="Star rating">
+      <button class="star-btn" type="button" data-star="1">★</button>
+      <button class="star-btn" type="button" data-star="2">★</button>
+      <button class="star-btn" type="button" data-star="3">★</button>
+      <button class="star-btn" type="button" data-star="4">★</button>
+      <button class="star-btn" type="button" data-star="5">★</button>
+    </div>
   </div>
   <div id="stage-wrap">
     <div id="stage">
@@ -364,6 +402,7 @@ button.btn {
   </div>
   <div id="status-flash"></div>
   <div id="controls">
+    <button class="btn btn-danger" id="discard-btn">Discard (D)</button>
     <button class="btn btn-secondary" id="skip-btn">Skip (S)</button>
     <button class="btn btn-primary" id="save-btn">Save &amp; Next (⏎)</button>
   </div>
@@ -375,6 +414,7 @@ button.btn {
   <p class="summary-line" id="summary-exported"></p>
   <p class="summary-line" id="summary-auto"></p>
   <p class="summary-line" id="summary-skipped"></p>
+  <p class="summary-line" id="summary-discarded"></p>
   <p class="hint" id="download-hint">Every photo you loaded ended up in one zip file in your browser's Downloads
     folder — cropped, unchanged, or included as-is if it couldn't be previewed — keeping original capture
     date/GPS/camera info where possible. It's a complete set for what you loaded; the source files themselves
@@ -502,6 +542,46 @@ button.btn {
    BUILD v19 (ome-image-crop-v19.html) — 2026-08-23 09:57 AEST
    ============================================================ */
 
+/* ============================================================
+   Build 20: adds a per-photo "Discard" action (separate from Skip)
+             that excludes that photo from the batch entirely — the
+             closest a web page can get to "delete", since it has no
+             access to remove files from Photo Manager Pro's Shared
+             folder or anywhere else on the device. Also adds a
+             per-photo ☆ Rate 5 stars toggle, reset for each new
+             photo, which writes a minimal XMP Rating=5 block into
+             whatever gets saved for that photo — the crop output
+             (always JPEG, so this always applies) or the unchanged
+             pass-through copy (only when the source itself is a
+             JPEG; other formats are skipped with a log note, same
+             honest-fallback pattern as EXIF preservation). If the
+             source already carried other XMP data, this replaces
+             that segment with a fresh minimal one rather than
+             merging into it — deliberately simple rather than a full
+             XMP parser. Whether Photo Manager Pro specifically reads
+             this tag on import isn't verifiable from here.
+   BUILD v20 (ome-image-crop-v20.html) — 2026-08-31 15:06 AEST
+   ============================================================ */
+
+/* ============================================================
+   Build 21: two fixes. (1) The on/off 5-star toggle is replaced with
+             a real 1-5 star picker — tap a star to set that rating,
+             tap the same star again to clear back to unrated (0,
+             meaning nothing is written at all, not a literal Rating
+             of 0). (2) The done-screen message always claimed "every
+             photo ended up in one zip file in your Downloads folder"
+             regardless of whether that actually happened — inside
+             Claude's preview sandbox nothing is ever really saved,
+             but the text didn't say so, which read as the batch
+             having silently failed. The message is now built from
+             what buildAndDeliverZip() actually did: a real zip
+             saved, individual files saved (JSZip failed to load),
+             running in the preview sandbox where nothing could be
+             saved, or nothing to save because everything was
+             discarded.
+   BUILD v21 (ome-image-crop-v21.html) — 2026-08-31 15:25 AEST
+   ============================================================ */
+
 (function () {
   "use strict";
 
@@ -623,10 +703,90 @@ button.btn {
     }
   }
 
+  // ---------- XMP star rating (Export Manager) ----------
+  // Writes a minimal XMP block containing just xmp:Rating — the tag
+  // most photo tools (Lightroom, etc.) read for star ratings. If the
+  // file already carries other XMP data this replaces that segment
+  // with a fresh minimal one rather than merging into it; a deliberate
+  // simplification, not a full XMP parser. Whether Photo Manager Pro
+  // specifically reads this tag on import isn't something that can be
+  // verified from here — it's the standards-based approach, but PM Pro
+  // may keep ratings in its own database like some apps do instead.
+  const XMP_SIG = 'http://ns.adobe.com/xap/1.0/\u0000';
+
+  function buildXmpSegmentBytes(rating) {
+    const xmpXml =
+      '<?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?>' +
+      '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">' +
+      '<rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/"><xmp:Rating>' + rating + '</xmp:Rating></rdf:Description>' +
+      '</rdf:RDF></x:xmpmeta><?xpacket end="w"?>';
+    const payload = new TextEncoder().encode(XMP_SIG + xmpXml);
+    const seg = new Uint8Array(4 + payload.length);
+    new DataView(seg.buffer).setUint16(0, 0xFFE1);
+    new DataView(seg.buffer).setUint16(2, payload.length + 2);
+    seg.set(payload, 4);
+    return seg;
+  }
+
+  function parseJpegAppSegments(buffer) {
+    const dv = new DataView(buffer);
+    if (dv.getUint16(0) !== 0xFFD8) return null;
+    let offset = 2;
+    const segments = [];
+    while (offset < dv.byteLength - 4) {
+      const marker = dv.getUint16(offset);
+      if ((marker & 0xFF00) !== 0xFF00) break;
+      if (marker === 0xFFD9) break;
+      if (marker === 0xFFDA) return { segments, scanStart: offset };
+      const len = dv.getUint16(offset + 2);
+      segments.push({ marker, start: offset, end: offset + 2 + len });
+      offset += 2 + len;
+    }
+    return { segments, scanStart: offset };
+  }
+
+  function findXmpSegmentIndex(bytes, segments) {
+    const sigBytes = new TextEncoder().encode(XMP_SIG);
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
+      if (seg.marker !== 0xFFE1) continue;
+      const start = seg.start + 4;
+      let match = true;
+      for (let j = 0; j < sigBytes.length; j++) {
+        if (bytes[start + j] !== sigBytes[j]) { match = false; break; }
+      }
+      if (match) return i;
+    }
+    return -1;
+  }
+
+  function injectXmpRating(buffer, rating) {
+    const parsed = parseJpegAppSegments(buffer);
+    if (!parsed) throw new Error('not a JPEG byte structure');
+    const bytes = new Uint8Array(buffer);
+    const newSeg = buildXmpSegmentBytes(rating);
+    const xmpIdx = findXmpSegmentIndex(bytes, parsed.segments);
+
+    const chunks = [bytes.slice(0, 2)];
+    let inserted = false;
+    parsed.segments.forEach((seg, i) => {
+      if (i === xmpIdx) { chunks.push(newSeg); inserted = true; }
+      else chunks.push(bytes.slice(seg.start, seg.end));
+    });
+    if (!inserted) chunks.push(newSeg);
+    chunks.push(bytes.slice(parsed.scanStart));
+
+    const total = chunks.reduce((n, c) => n + c.length, 0);
+    const out = new Uint8Array(total);
+    let pos = 0;
+    chunks.forEach((c) => { out.set(c, pos); pos += c.length; });
+    return out.buffer;
+  }
+
   // ---------- State ----------
   let files = [];
   let index = 0;
-  let counts = { cropped: 0, unchanged: 0, unreadable: 0 };
+  let counts = { cropped: 0, unchanged: 0, unreadable: 0, discarded: 0 };
   let exportQueue = []; // { blob, name, w, h } — accumulated, then zipped once at the end
 
   // Download blob: URLs are revoked once a new batch starts (by which
@@ -645,6 +805,7 @@ button.btn {
   let scale = 1;                          // natural -> displayed
   let box = { x: 0, y: 0, w: 0, h: 0 };   // displayed px, relative to #stage
   let currentTargetRatio = TARGET_LANDSCAPE;
+  let currentRating = 0; // 0-5, per-photo, reset on each new photo
 
   let pointers = new Map();
   let mode = null;            // 'drag' | 'resize' | 'pinch'
@@ -661,6 +822,7 @@ button.btn {
   const fileInput     = document.getElementById('file-input');
   const progressText  = document.getElementById('progress-text');
   const ratioToggle   = document.getElementById('ratio-toggle');
+  const starButtons   = Array.from(document.querySelectorAll('.star-btn'));
   const stageWrap     = document.getElementById('stage-wrap');
   const stage         = document.getElementById('stage');
   const photoEl       = document.getElementById('photo');
@@ -668,7 +830,21 @@ button.btn {
   const statusFlash   = document.getElementById('status-flash');
   const saveBtn       = document.getElementById('save-btn');
   const skipBtn       = document.getElementById('skip-btn');
+  const discardBtn    = document.getElementById('discard-btn');
   const restartBtn    = document.getElementById('restart-btn');
+
+  function renderStars() {
+    starButtons.forEach((btn) => {
+      btn.classList.toggle('filled', parseInt(btn.dataset.star, 10) <= currentRating);
+    });
+  }
+  starButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const n = parseInt(btn.dataset.star, 10);
+      currentRating = (currentRating === n) ? 0 : n; // tap the same star again to clear
+      renderStars();
+    });
+  });
 
   // Belt-and-suspenders: some browsers can still attempt native
   // drag-and-drop on images/elements inside the stage even with
@@ -699,7 +875,7 @@ button.btn {
 
     files = recognized;
     index = 0;
-    counts = { cropped: 0, unchanged: 0, unreadable: 0 };
+    counts = { cropped: 0, unchanged: 0, unreadable: 0, discarded: 0 };
     exportQueue = [];
     revokePendingDownloadUrls(); // any previous batch's save is long done by now
     pickerScreen.classList.add('hidden');
@@ -813,6 +989,8 @@ button.btn {
         currentTargetRatio = targetRatioFor(natural.w, natural.h);
         ratioToggle.textContent = natural.w >= natural.h
           ? 'Landscape → 4:3 (tap to switch)' : 'Portrait → 3:4 (tap to switch)';
+        currentRating = 0;
+        renderStars();
         layoutStage(true);
       };
 
@@ -1025,6 +1203,7 @@ button.btn {
       case 'ArrowDown':  box.y += step; clampBox(); renderBox(); e.preventDefault(); return;
       case 'Enter':      e.preventDefault(); saveCurrent(); return;
       case 's': case 'S': e.preventDefault(); skipCurrent(); return;
+      case 'd': case 'D': e.preventDefault(); discardCurrent(); return;
       case 'r': case 'R': {
         layoutStage(true);
         e.preventDefault();
@@ -1044,7 +1223,7 @@ button.btn {
     };
   }
 
-  async function cropToBlob(sx, sy, sw, sh, file, suffix) {
+  async function cropToBlob(sx, sy, sw, sh, file, suffix, rating) {
     const canvas = document.createElement('canvas');
     canvas.width = sw;
     canvas.height = sh;
@@ -1071,6 +1250,20 @@ button.btn {
       }
     }
 
+    // Output is always JPEG regardless of source format, so rating
+    // injection always applies here — unlike the unchanged-file case,
+    // which is format-dependent. rating === 0 means unrated: nothing
+    // is written at all, rather than writing a Rating of 0.
+    if (rating > 0) {
+      try {
+        const buf = await readAsArrayBuffer(finalBlob);
+        finalBlob = new Blob([injectXmpRating(buf, rating)], { type: 'image/jpeg' });
+        log(`Applied ${rating}-star rating to "${outName}"`);
+      } catch (e) {
+        log(`Rating not applied to "${outName}": ${e.message}`);
+      }
+    }
+
     return { blob: finalBlob, name: outName, w: sw, h: sh, date: file.lastModified };
   }
 
@@ -1090,7 +1283,7 @@ button.btn {
     const suffix = natural.w >= natural.h ? '-4x3' : '-3x4';
     statusFlash.classList.remove('warn');
     statusFlash.textContent = 'Cropping…';
-    cropToBlob(rect.sx, rect.sy, rect.sw, rect.sh, files[index], suffix).then((entry) => {
+    cropToBlob(rect.sx, rect.sy, rect.sw, rect.sh, files[index], suffix, currentRating).then((entry) => {
       exportQueue.push(entry);
       counts.cropped++;
       log(`Queued "${entry.name}" (${entry.w}×${entry.h}) — ${exportQueue.length} in batch so far`);
@@ -1098,11 +1291,38 @@ button.btn {
     });
   }
 
+  function pushUnchanged(file, blobOverride) {
+    exportQueue.push({ blob: blobOverride || file, name: file.name, w: natural.w, h: natural.h, date: file.lastModified });
+    counts.unchanged++;
+  }
+
   function skipCurrent() {
     const file = files[index];
-    log(`Skipped crop for "${file.name}" — adding to batch unchanged`);
-    exportQueue.push({ blob: file, name: file.name, w: natural.w, h: natural.h, date: file.lastModified });
-    counts.unchanged++;
+    const canRate = currentRating > 0 && (/image\/jpe?g/i.test(file.type) || /\.(jpe?g)$/i.test(file.name));
+
+    if (!canRate) {
+      log(`Skipped crop for "${file.name}" — adding to batch unchanged`);
+      pushUnchanged(file);
+      advance();
+      return;
+    }
+
+    readAsArrayBuffer(file).then((buf) => {
+      const rated = injectXmpRating(buf, currentRating);
+      const blob = new Blob([rated], { type: file.type || 'image/jpeg' });
+      log(`Skipped crop for "${file.name}" — added unchanged with ${currentRating}-star rating`);
+      pushUnchanged(file, blob);
+      advance();
+    }).catch((e) => {
+      log(`Rating not applied to "${file.name}": ${e.message} — added unchanged without rating`);
+      pushUnchanged(file);
+      advance();
+    });
+  }
+
+  function discardCurrent() {
+    log(`Discarded "${files[index].name}" — excluded from batch entirely`);
+    counts.discarded++;
     advance();
   }
 
@@ -1115,6 +1335,7 @@ button.btn {
 
   saveBtn.addEventListener('click', saveCurrent);
   skipBtn.addEventListener('click', skipCurrent);
+  discardBtn.addEventListener('click', discardCurrent);
 
   // Everything cropped during the batch is bundled into a single zip
   // at the end, rather than downloaded one file at a time — on iOS
@@ -1124,7 +1345,7 @@ button.btn {
   // use STORE (no re-compression) — it costs real CPU/battery for
   // negligible size savings otherwise, especially on a phone/tablet.
   async function buildAndDeliverZip() {
-    if (!exportQueue.length) return;
+    if (!exportQueue.length) return 'nothing';
 
     const stamp = (() => {
       const d = new Date();
@@ -1151,7 +1372,7 @@ button.btn {
         ? `${exportQueue.length} file(s) ready but can't be saved from inside this preview`
         : `Downloaded ${exportQueue.length} file(s) individually (no zip)`);
       exportQueue.length = 0;
-      return;
+      return IS_EMBEDDED ? 'preview-only' : 'saved-individually';
     }
 
     statusFlash.textContent = 'Building zip…';
@@ -1170,26 +1391,27 @@ button.btn {
 
     if (IS_EMBEDDED) {
       log(`Zip built (${zipName}, ${sizeMB} MB, ${exportQueue.length} photo(s)) but can't be saved from inside this preview — deploy or open in a real browser`);
-    } else {
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(zipBlob);
-      a.download = zipName;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      log(`Downloaded ${zipName} (${sizeMB} MB, ${exportQueue.length} photo(s))`);
-      trackDownloadUrl(a.href);
+      exportQueue.length = 0;
+      return 'preview-only';
     }
+
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(zipBlob);
+    a.download = zipName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    log(`Downloaded ${zipName} (${sizeMB} MB, ${exportQueue.length} photo(s))`);
+    trackDownloadUrl(a.href);
 
     // Release references so WebKit can reclaim the memory rather than
     // holding onto every cropped blob for the rest of the session.
     exportQueue.length = 0;
+    return 'saved-zip';
   }
 
   async function finish() {
-    if (exportQueue.length) {
-      await buildAndDeliverZip();
-    }
+    const outcome = exportQueue.length ? await buildAndDeliverZip() : 'nothing';
     reviewScreen.classList.add('hidden');
     doneScreen.classList.remove('hidden');
     document.getElementById('summary-exported').textContent =
@@ -1198,7 +1420,27 @@ button.btn {
       `Included unchanged (already correct, or skipped): ${counts.unchanged}`;
     document.getElementById('summary-skipped').textContent =
       counts.unreadable ? `Couldn't preview, included as-is anyway: ${counts.unreadable}` : '';
-    log(`Batch finished — cropped: ${counts.cropped}, unchanged: ${counts.unchanged}, unreadable-but-included: ${counts.unreadable}`);
+    document.getElementById('summary-discarded').textContent =
+      counts.discarded ? `Discarded (excluded entirely): ${counts.discarded}` : '';
+
+    const hintEl = document.getElementById('download-hint');
+    if (outcome === 'saved-zip') {
+      hintEl.textContent = "Every photo you loaded ended up in one zip file in your browser's Downloads " +
+        'folder — cropped, unchanged, or included as-is if it couldn\u2019t be previewed — keeping original ' +
+        'capture date/GPS/camera info where possible. It\u2019s a complete set for what you loaded; the ' +
+        'source files themselves are untouched.';
+    } else if (outcome === 'saved-individually') {
+      hintEl.textContent = 'The zip library failed to load, so files were downloaded individually instead ' +
+        'of as one zip. Everything you loaded is still in your Downloads folder; the source files themselves ' +
+        'are untouched.';
+    } else if (outcome === 'preview-only') {
+      hintEl.textContent = "This is Claude's preview sandbox — nothing was actually saved anywhere. " +
+        'Deploy to GitHub Pages (or open this file directly in a real browser) to get a real zip download.';
+    } else {
+      hintEl.textContent = 'Nothing was saved because nothing was kept — every photo in this batch was discarded.';
+    }
+
+    log(`Batch finished — cropped: ${counts.cropped}, unchanged: ${counts.unchanged}, unreadable-but-included: ${counts.unreadable}, discarded: ${counts.discarded}, outcome: ${outcome}`);
   }
 })();
 </script>
