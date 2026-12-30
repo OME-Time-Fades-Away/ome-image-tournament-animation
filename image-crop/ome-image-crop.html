@@ -127,6 +127,24 @@ button.btn {
 
 #file-input { display: none; }
 
+#force-review-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.85em;
+  color: var(--muted);
+  cursor: pointer;
+  max-width: 340px;
+  text-align: left;
+}
+#force-review-row input[type="checkbox"] {
+  accent-color: var(--gold);
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
 .import-header h1 {
   font-family: 'Bebas Neue', sans-serif;
   font-size: 2.4em; letter-spacing: 0.08em;
@@ -339,7 +357,7 @@ button.btn {
 <body>
 
 <div class="nav">
-  <span class="nav-title" data-version="Build v21 · 2026-08-31 15:25 AEST">OME IMAGE CROP</span>
+  <span class="nav-title" data-version="Build v22 · 2026-08-31 20:48 AEST">OME IMAGE CROP</span>
   <div class="nav-actions">
     <span class="nav-badge hidden" id="preview-badge">Preview mode</span>
     <button class="nav-btn" id="console-toggle">Console</button>
@@ -366,6 +384,10 @@ button.btn {
     unchanged) gets bundled into one zip file at the end, so you only get one
     save prompt and a complete replacement set for what you loaded.
   </p>
+  <label id="force-review-row" for="force-review-all">
+    <input type="checkbox" id="force-review-all">
+    Crop every photo, even if already 4:3 or 3:4 (for cropping tighter than the original)
+  </label>
   <button class="btn btn-primary" id="pick-btn">Select Photos</button>
   <input type="file" id="file-input" accept="image/*,.heic,.heif" multiple>
 </div>
@@ -580,6 +602,19 @@ button.btn {
              saved, or nothing to save because everything was
              discarded.
    BUILD v21 (ome-image-crop-v21.html) — 2026-08-31 15:25 AEST
+   ============================================================ */
+
+/* ============================================================
+   Build 22: adds a "Crop every photo, even if already 4:3 or 3:4"
+             checkbox on the picker screen, for cropping tighter than
+             the original rather than just fixing the aspect ratio.
+             Read once at batch start; when on, the auto-skip check
+             is bypassed entirely for that batch, so every photo opens
+             for review — one that's already exactly 4:3/3:4 just
+             starts with a full-size box the same as normal, since
+             defaultCropBoxNatural() already handles a photo that
+             already matches the target ratio correctly.
+   BUILD v22 (ome-image-crop-v22.html) — 2026-08-31 20:48 AEST
    ============================================================ */
 
 (function () {
@@ -806,6 +841,7 @@ button.btn {
   let box = { x: 0, y: 0, w: 0, h: 0 };   // displayed px, relative to #stage
   let currentTargetRatio = TARGET_LANDSCAPE;
   let currentRating = 0; // 0-5, per-photo, reset on each new photo
+  let forceReviewAll = false; // set at batch start from the picker-screen checkbox
 
   let pointers = new Map();
   let mode = null;            // 'drag' | 'resize' | 'pinch'
@@ -820,6 +856,7 @@ button.btn {
   const doneScreen    = document.getElementById('done-screen');
   const pickBtn       = document.getElementById('pick-btn');
   const fileInput     = document.getElementById('file-input');
+  const forceReviewCheckbox = document.getElementById('force-review-all');
   const progressText  = document.getElementById('progress-text');
   const ratioToggle   = document.getElementById('ratio-toggle');
   const starButtons   = Array.from(document.querySelectorAll('.star-btn'));
@@ -877,6 +914,10 @@ button.btn {
     index = 0;
     counts = { cropped: 0, unchanged: 0, unreadable: 0, discarded: 0 };
     exportQueue = [];
+    forceReviewAll = forceReviewCheckbox.checked;
+    log(forceReviewAll
+      ? 'Crop-all-images is ON — every photo will open for review, even if already 4:3/3:4'
+      : 'Crop-all-images is off — already-correct photos will be skipped automatically');
     revokePendingDownloadUrls(); // any previous batch's save is long done by now
     pickerScreen.classList.add('hidden');
     doneScreen.classList.add('hidden');
@@ -981,7 +1022,7 @@ button.btn {
 
         log(`Loaded OK — ${natural.w}×${natural.h}`);
 
-        if (isCloseEnough(natural.w, natural.h)) {
+        if (!forceReviewAll && isCloseEnough(natural.w, natural.h)) {
           autoSkipCurrent();
           return;
         }
